@@ -26,7 +26,7 @@ def main():
     last_completed_boundary = load_incremental_state(state_file=state_file, bootstrap_boundary=bootstrap_boundary)
 
     if last_completed_boundary is None:
-        return
+        return 1
 
     confirmed_boundary_before_execution = last_completed_boundary
     current_day = datetime.today().date()
@@ -48,7 +48,7 @@ def main():
         print("Games collected: 0")
         print("Window status: NO-OP")
         print("Boundary after execution:", last_completed_boundary)
-        return
+        return 0
 
     start_date = next_start_date
     end_date = cutoff
@@ -75,13 +75,10 @@ def main():
             break
 
     if window_success:
-        state_persisted = persist_incremental_state(
-            state_file=state_file,
-            state_temp_file=state_temp_file,
-            candidate_boundary=candidate_boundary
-        )
+        state_persisted = persist_incremental_state(state_file=state_file, state_temp_file=state_temp_file, candidate_boundary=candidate_boundary)
 
         if not state_persisted:
+            window_success = False
             print("Confirmed boundary before execution:", last_completed_boundary)
             print("Candidate boundary procesado exitosamente:", candidate_boundary)
             print("El persisted state no fue actualizado. Se requiere verificación manual.")
@@ -102,6 +99,7 @@ def main():
     print("Next start date:", next_start_date)
     print("Cutoff:", cutoff)
 
+    return 0 if window_success else 1
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
