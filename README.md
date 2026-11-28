@@ -2,36 +2,6 @@
 
 Proyecto de Data Engineergin orientado a construir progresivamente un plataforma de datos para NBA y WNBA, destinada al procesamiento, almacenamiento y análisis de información deportiva, así como al desarrollo y evaluación de modelos predictivos de resultados.
 
-## Current Status
-
-Actualmente el proyecto tiene cerradas:
-
-* Fase 0 - Project Foundation ✅
-* Fase 1 - Raw Data Ingestion ✅
-* Fase 2 - Data Quality & Staging ✅
-
-La Fase 1 cubre exclusivamente:
-
-* League: NBA
-* Source: BALLDONTLIE
-* Entity: games
-* Endpoint: `/v1/games`
-
-La ingesta RAW de juegos NBA permite:
-
-- Extraer datos reales desde una API externa.
-- Limitar extracciones mediante `start_date` y `end_date`.
-- Navegar resultados mediante cursor-based pagination.
-- Persistir cada página como un archivo RAW independiente.
-- Conservar la respuesta original de la fuente junto con metadata técnica de ingestión.
-- Manejar rate limiting mediante información proporcionada por los headers HTTP.
-- Recuperarse de respuestas HTTP 429 mediante retries acotados y continuar desde el mismo cursor.
-- Ejecutar un historical backfill por unidades mensuales.
-- Continuar mediante incremental ingestion usando un persisted state.
-- Detectar ejecuciones NO-OP sin requests ni modificación del state.
-
-Updates & Safe Re-execution permanece diferido como hardening backlog.
-
 ## Data Source
 
 ### BALLDONTLIE
@@ -259,28 +229,14 @@ Los datos operativos y los datos de prueba se almacenan de forma independiente, 
 
 Se utiliza Pytest como framework para la ejecución de pruebas automatizadas.
 
-La cobertura de pruebas se ampliará progresivamente conforme se robustezcan los componentes del pipeline.
+Actualmente se cuenta con 27 casos de prueba distribuidos en:
 
-## Known Limitations
+- `tests/test_extraction_scope.py`: 12 pruebas sobre lógica temporal, ventanas incrementales y generación de intervalos mensuales.
+- `tests/test_state_storage.py`: 7 pruebas sobre lectura, validación y persistencia del incremental state.
+- `tests/test_ingestion.py`: 6 pruebas sobre el Execution Contract y 2 pruebas de integración a nivel de proceso.
 
-Updates & Safe Re-execution permanece. No están resueltos todavía:
+Se utilizan fixtures, parametrización, monkeypatch, mocking, fault injection y subprocess para validar escenarios exitosos, condiciones límite y fallos controlados. Las pruebas se ejecutan de forma aislada, sin consumir la API ni modificar los datos operativos o el persisted state.
 
-* mutable game updates;
-* cambios posteriores como Scheduled → Final;
-* lookback windows;
-* safe re-execution;
-* overwrite semantics;
-* idempotency semantics;
-* RAW preservation/versioning.
-
-El naming actual puede provocar overwrite si se vuelve a ejecutar exactamente la misma combinación de:
-
-* season;
-* start_date;
-* end_date;
-* page number.
-
-La integración del Staging como parte del flujo principal queda pendiente porque en este momento se ejecutan de manera separada.
 
 ## Roadmap del Proyecto
 
