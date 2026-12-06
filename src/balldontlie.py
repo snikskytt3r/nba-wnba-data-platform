@@ -21,7 +21,7 @@ class Balldontlie():
 
     def get_games_balldontlie(self, cursor_value, start_date, end_date):
         query_params = {"cursor": cursor_value, "per_page": 100, "start_date": start_date, "end_date": end_date}
-        response = requests.get(url=self.url_balldontlie, headers=self.headers, params=query_params)
+        response = requests.get(url=self.url_balldontlie, headers=self.headers, params=query_params, timeout=(5, 30))
 
         http_status = response.status_code
         date_header = response.headers.get("Date")
@@ -52,8 +52,20 @@ class Balldontlie():
 
         return response_content, response_metadata
 
+    @staticmethod
+    def _retry_with_backoff(retry_counts, max_retries, error_message):
+        if retry_counts > max_retries:
+            print(f"Se han agotado los retries: {error_message}")
+            return False
+
+        time_to_wait = min(30, 2 ** (retry_counts - 1))
+        print(f"{error_message}. Retry {retry_counts}/{max_retries}. Esperando {time_to_wait} segundos.")
+        sleep(time_to_wait)
+        return True
+    
     def extract_games_balldontlie(self, intervalo, season, root_dir, max_retries):
         cursor_value = None
+        cursores_vistos = set()
         page_count = 1
         total_registros = 0
         retry_counts = 0
@@ -75,6 +87,13 @@ class Balldontlie():
 
             try:
                 games_balldontlie, response_metadata = self.get_games_balldontlie(cursor_value=cursor_value, start_date=inicio_consulta, end_date=fin_consulta)
+
+            except (requests.Timeout, requests.ConnectionError) as error:
+                retry_counts += 1
+                if not self._retry_with_backoff(retry_counts, max_retries, f"Error durante la request: {error}"):
+                    return False, pages_completed, games_collected
+                continue
+
             except requests.RequestException as error:
                 print(f"Error durante la request: {error}")
                 return False, pages_completed, games_collected
@@ -85,9 +104,36 @@ class Balldontlie():
             print(f"HTTP status: {status_code_response}")
 
             if status_code_response == 200:
-                retry_counts = 0
 
-                data_games = games_balldontlie['data']
+                if not isinstance(games_balldontlie, dict):
+                    print("Respuesta inválida. Se esperaba un diccionario.")
+                    return False, pages_completed, games_collected
+
+                data_games = games_balldontlie.get('data')
+
+                if not isinstance(data_games, list):
+                    print("Respuesta inválida. data debe ser una lista.")
+                    return False, pages_completed, games_collected
+
+                if not all(isinstance(game, dict) for game in data_games):
+                    print("Respuesta inválida. Los elementos de data deben ser diccionarios.")
+                    return False, pages_completed, games_collected
+
+                meta_data = games_balldontlie.get('meta')
+                if not isinstance(meta_data, dict):
+                    print("Respuesta inválida. Meta debe ser un diccionario.")
+                    return False, pages_completed, games_collected
+
+                next_cursor = meta_data.get('next_cursor')
+                if 'next_cursor' in meta_data:
+                    if type(next_cursor) is not int or next_cursor <= 0:
+                        print("Respuesta inválida. El cursor debe ser un entero positivo.")
+                        return False, pages_completed, games_collected
+
+                    if next_cursor in cursores_vistos:
+                        print(f"Error de paginación. Cursor repetido: {next_cursor}")
+                        return False, pages_completed, games_collected
+
                 registros_extraidos = len(data_games)
                 print("Cantidad de juegos detectados:", registros_extraidos)
 
@@ -105,17 +151,17 @@ class Balldontlie():
                 if not raw_persisted:
                     return False, pages_completed, games_collected
 
+                retry_counts = 0
                 total_registros += registros_extraidos
                 pages_completed += 1
                 games_collected += registros_extraidos
-
-                meta_data = games_balldontlie.get('meta', {})
-                cursor_value = meta_data.get('next_cursor')
-
-                if not cursor_value:
+                
+                if next_cursor is None:
                     print(f"Extracción completada. No hay más páginas. \nTotal de páginas extraídas: {page_count}.\nTotal de registros extraídos: {total_registros}")
                     return True, pages_completed, games_collected
 
+                cursores_vistos.add(next_cursor)
+                cursor_value = next_cursor
                 page_count += 1
 
                 if ratelimit_remaining_header == 0:
@@ -151,6 +197,12 @@ class Balldontlie():
 
                 print(f"Intento: {retry_counts} fallido. Esperando {retry_after} segundos para volverlo a intentar.")
                 sleep(retry_after)
+                continue
+
+            elif status_code_response in (500, 502, 503, 504):
+                retry_counts += 1
+                if not self._retry_with_backoff(retry_counts, max_retries, f"Error HTTP {status_code_response}"):
+                    return False, pages_completed, games_collected
                 continue
 
             else:
